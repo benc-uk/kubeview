@@ -413,6 +413,32 @@ func TestGetHandlerFuncs(t *testing.T) {
 	}
 }
 
+func TestGetHandlerFuncsPreserveManagedFields(t *testing.T) {
+	broker := sse.NewBroker[KubeEvent]()
+	handlers := getHandlerFuncs(broker)
+	tests := []struct {
+		name   string
+		handle func(obj interface{})
+	}{
+		{name: "add", handle: handlers.AddFunc},
+		{name: "update", handle: func(obj interface{}) { handlers.UpdateFunc(nil, obj) }},
+		{name: "delete", handle: handlers.DeleteFunc},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pod := createTestPod("test-pod", "default")
+			pod.SetManagedFields([]metaV1.ManagedFieldsEntry{{Manager: "test-manager"}})
+
+			tt.handle(pod)
+
+			if fields := pod.GetManagedFields(); len(fields) != 1 || fields[0].Manager != "test-manager" {
+				t.Errorf("informer object managed fields changed: %v", fields)
+			}
+		})
+	}
+}
+
 // Benchmark tests
 func BenchmarkGetNamespaces(b *testing.B) {
 	k := mockKubernetes()
