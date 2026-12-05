@@ -372,47 +372,32 @@ func inCluster() bool {
 
 // getHandlerFuncs returns the event handlers for the Kubernetes informers, which send events through the SSE broker
 func getHandlerFuncs(b *sse.Broker[KubeEvent]) cache.ResourceEventHandlerFuncs {
+	send := func(obj interface{}, eventType EventTypeEnum) {
+		resource := obj.(*unstructured.Unstructured)
+		namespace := resource.GetNamespace()
+
+		if namespace == "" {
+			return
+		}
+
+		// The informer shares its cached objects with other readers.
+		resource = resource.DeepCopy()
+		resource.SetManagedFields(nil)
+		b.SendToGroup(namespace, KubeEvent{
+			EventType: eventType,
+			Object:    resource,
+		})
+	}
+
 	return cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
-			u := obj.(*unstructured.Unstructured)
-			namespace := u.GetNamespace()
-			if namespace == "" {
-				return
-			}
-
-			u.SetManagedFields(nil)
-			b.SendToGroup(namespace, KubeEvent{
-				EventType: AddEvent,
-				Object:    u,
-			})
+			send(obj, AddEvent)
 		},
-
-		UpdateFunc: func(oldObj, newObj interface{}) {
-			u := newObj.(*unstructured.Unstructured)
-			namespace := u.GetNamespace()
-			if namespace == "" {
-				return
-			}
-
-			u.SetManagedFields(nil)
-			b.SendToGroup(namespace, KubeEvent{
-				EventType: UpdateEvent,
-				Object:    u,
-			})
+		UpdateFunc: func(_ interface{}, newObj interface{}) {
+			send(newObj, UpdateEvent)
 		},
-
 		DeleteFunc: func(obj interface{}) {
-			u := obj.(*unstructured.Unstructured)
-			namespace := u.GetNamespace()
-			if namespace == "" {
-				return
-			}
-
-			u.SetManagedFields(nil)
-			b.SendToGroup(namespace, KubeEvent{
-				EventType: DeleteEvent,
-				Object:    u,
-			})
+			send(obj, DeleteEvent)
 		},
 	}
 }
