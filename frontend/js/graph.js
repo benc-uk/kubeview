@@ -85,6 +85,18 @@ export async function updateResource(res) {
     return
   }
 
+  const uid = res.metadata.uid
+  if (res.kind === 'ReplicaSet' && !graph.hasNode(uid)) {
+    if (!addResource(res)) return
+
+    // Pods can already be visible by the time this ReplicaSet reports a replica.
+    const pods = queryRes((pod) => pod.kind === 'Pod' && pod.metadata.ownerReferences?.some((owner) => owner.uid === uid))
+    for (const pod of pods) {
+      addEdge(uid, pod.metadata.uid)
+    }
+    return
+  }
+
   try {
     const node = graph.getNodeData(res.metadata.uid)
     if (node.length === 0) {
