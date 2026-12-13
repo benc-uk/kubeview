@@ -139,16 +139,25 @@ func (s *KubeviewAPI) handleFetchData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Critical: Puts the client in the correct SSE group for this namespace
-	// Events are sent to this group, so the client will receive updates ONLY for this namespace
-	s.eventBroker.RemoveFromAllGroups(clientID)
-	s.eventBroker.AddToGroup(clientID, ns)
+	// Check namespace filter
+	if s.config.NameSpaceFilter != "" {
+		if matched, err := regexp.MatchString(s.config.NameSpaceFilter, ns); matched || err != nil {
+			problem.Wrap(403, r.RequestURI, "namespace filter",
+				errors.New("namespace does not match the filter")).Send(w)
+			return
+		}
+	}
 
 	exists := s.kubeService.CheckNamespaceExists(ns)
 	if !exists {
 		problem.Wrap(404, r.RequestURI, "namespace not found", errors.New("namespace does not exist")).Send(w)
 		return
 	}
+
+	// Critical: Puts the client in the correct SSE group for this namespace
+	// Events are sent to this group, so the client will receive updates ONLY for this namespace
+	s.eventBroker.RemoveFromAllGroups(clientID)
+	s.eventBroker.AddToGroup(clientID, ns)
 
 	data, err := s.kubeService.FetchNamespace(ns)
 	if err != nil {
@@ -169,10 +178,20 @@ func (s *KubeviewAPI) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 	ns := chi.URLParam(r, "namespace")
 	podName := chi.URLParam(r, "podname")
 
+	// Check single namespace mode for pod logs
 	if s.config.SingleNamespace != "" && ns != s.config.SingleNamespace {
 		problem.Wrap(403, r.RequestURI, "single namespace mode",
 			errors.New("only namespace permitted is:"+s.config.SingleNamespace)).Send(w)
 		return
+	}
+
+	// Check namespace filter for pod logs
+	if s.config.NameSpaceFilter != "" {
+		if matched, err := regexp.MatchString(s.config.NameSpaceFilter, ns); matched || err != nil {
+			problem.Wrap(403, r.RequestURI, "namespace filter",
+				errors.New("namespace does not match the filter")).Send(w)
+			return
+		}
 	}
 
 	count := r.URL.Query().Get("max")
