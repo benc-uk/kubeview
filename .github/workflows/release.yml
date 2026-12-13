@@ -129,31 +129,83 @@ jobs:
     name: Package and publish Helm chart
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Checkout release
+        uses: actions/checkout@v7
+        with:
+          path: release-source
 
       - name: Install Helm
         uses: azure/setup-helm@v5
 
-      - name: Update Chart.yaml with release version
+      - name: Check for an existing release chart
+        id: existing-chart
         run: |
-          sed -i "s/^version:.*/version: $VERSION/" deploy/helm/kubeview/Chart.yaml
-          sed -i "s/^appVersion:.*/appVersion: '$VERSION'/" deploy/helm/kubeview/Chart.yaml
-          echo "Updated Chart.yaml:"
-          cat deploy/helm/kubeview/Chart.yaml
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]
+          archive="deploy/helm/kubeview-$VERSION.tgz"
+          if cmp -s "$archive" "release-source/$archive" &&
+             cmp -s deploy/helm/kubeview/Chart.yaml release-source/deploy/helm/kubeview/Chart.yaml &&
+             helm show chart "$archive" > "$RUNNER_TEMP/chart-metadata.yaml" &&
+             ruby -ryaml -rdigest -e '
+               version = ENV.fetch("VERSION")
+               archive = ARGV[0]
+               metadata = YAML.safe_load_file(ARGV[1])
+               source = YAML.safe_load_file("deploy/helm/kubeview/Chart.yaml")
+               index = YAML.safe_load_file("deploy/helm/index.yaml")
+               entry = index.fetch("entries").fetch("kubeview").find { |item| item["version"].to_s == version }
+               abort "Chart metadata or index does not match" unless
+                 [metadata, source, entry].all? { |item| item && item["version"].to_s == version && item["appVersion"].to_s == version } &&
+                 entry.fetch("urls").include?(File.basename(archive)) &&
+                 entry["digest"] == Digest::SHA256.file(archive).hexdigest
+             ' "$archive" "$RUNNER_TEMP/chart-metadata.yaml"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update Chart.yaml with release version
+        if: steps.existing-chart.outputs.ready != 'true'
+        run: |
+          for chart in deploy/helm/kubeview/Chart.yaml release-source/deploy/helm/kubeview/Chart.yaml; do
+            sed -i "s/^version:.*/version: $VERSION/" "$chart"
+            sed -i "s/^appVersion:.*/appVersion: '$VERSION'/" "$chart"
+          done
 
       - name: Package Helm chart and update index
-        run: make helm-package
-
-      - name: Commit and push Helm chart
+        if: steps.existing-chart.outputs.ready != 'true'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add deploy/helm/kubeview-*.tgz deploy/helm/index.yaml deploy/helm/kubeview/Chart.yaml
-          git commit -m "chore: publish Helm chart $VERSION"
-          git push origin "HEAD:${{ github.event.repository.default_branch }}"
+          make -C release-source helm-package
+          cp "release-source/deploy/helm/kubeview-$VERSION.tgz" deploy/helm/
+          helm repo index deploy/helm
 
-      - name: Deploy updated Helm repository
+      - name: Create Helm chart pull request
+        if: steps.existing-chart.outputs.ready != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run gh-pages.yaml --ref "${{ github.event.repository.default_branch }}"
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          BRANCH="helm-publish/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add "deploy/helm/kubeview-$VERSION.tgz" deploy/helm/index.yaml deploy/helm/kubeview/Chart.yaml
+          git commit -m "chore: publish Helm chart $VERSION"
+          git push origin "$BRANCH"
+          gh pr create --base "$BASE_BRANCH" --head "$BRANCH" \
+            --title "chore: publish Helm chart $VERSION" \
+            --body "Merge this pull request to publish the Helm chart for release $VERSION via GitHub Pages."
+
+      - name: Deploy existing Helm repository
+        if: steps.existing-chart.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run gh-pages.yaml --ref "$BASE_BRANCH"

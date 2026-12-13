@@ -35,6 +35,12 @@ High-level steps:
 4. Make sure your code lints (run `make lint`).
 5. Submit your pull request!
 
+## Helm chart releases
+
+The release workflow deploys an existing chart when the release and default branch contain the same indexed archive.
+Otherwise, it opens a pull request with the packaged release chart; merging that PR deploys the updated repository
+to GitHub Pages. The repository's Actions settings must allow GitHub Actions to create pull requests.
+
 ## Contributions are licensed under MIT
 
 When you submit code changes, your submissions are understood to be under the same [MIT License](http://choosealicense.com/licenses/mit/) that covers this project.
