@@ -106,7 +106,7 @@
 
     <div class="notification is-danger mx-5 mt-5" x-show="errorMessage" x-cloak>
       <p class="title is-3">💀 A terrible thing happened!</p>
-      <div x-html="errorMessage"></div>
+      <pre x-text="errorMessage"></pre>
       <br />
       <button class="button is-outline" @click="window.location.reload()">Reload</button>
     </div>
