@@ -37,9 +37,8 @@ High-level steps:
 
 ## Helm chart releases
 
-The release workflow deploys an existing chart when the release and default branch contain the same indexed archive.
-Otherwise, it opens a pull request with the packaged release chart; merging that PR deploys the updated repository
-to GitHub Pages. The repository's Actions settings must allow GitHub Actions to create pull requests.
+Before a release, update `version` and `appVersion` in `deploy/helm/kubeview/Chart.yaml`, run `make helm-package`,
+and include the chart, generated archive, and index in the release PR. Merging it deploys the chart via GitHub Pages.
 
 ## Contributions are licensed under MIT
 
