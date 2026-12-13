@@ -390,6 +390,7 @@ func getHandlerFuncs(b kubeEventBroadcaster) cache.ResourceEventHandlerFuncs {
 	return cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
 			u := obj.(*unstructured.Unstructured)
+
 			namespace := u.GetNamespace()
 			if namespace == "" {
 				return
@@ -403,6 +404,7 @@ func getHandlerFuncs(b kubeEventBroadcaster) cache.ResourceEventHandlerFuncs {
 
 		UpdateFunc: func(oldObj, newObj interface{}) {
 			u := newObj.(*unstructured.Unstructured)
+
 			namespace := u.GetNamespace()
 			if namespace == "" {
 				return
@@ -416,6 +418,7 @@ func getHandlerFuncs(b kubeEventBroadcaster) cache.ResourceEventHandlerFuncs {
 
 		DeleteFunc: func(obj interface{}) {
 			u := obj.(*unstructured.Unstructured)
+
 			namespace := u.GetNamespace()
 			if namespace == "" {
 				return

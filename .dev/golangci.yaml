@@ -11,7 +11,7 @@ linters:
     - revive
     - staticcheck
     - tagliatelle
-    - wsl
+    - wsl_v5
   settings:
     cyclop:
       max-complexity: 15
@@ -35,6 +35,10 @@ linters:
           json: goCamel
           yaml: goCamel
         use-field-name: true
+    wsl_v5:
+      allow-first-in-block: true
+      allow-whole-block: false
+      branch-max-lines: 2
   exclusions:
     generated: lax
     presets:

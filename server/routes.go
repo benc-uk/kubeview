@@ -100,6 +100,7 @@ func (s *KubeviewAPI) handleNamespaceList(w http.ResponseWriter, r *http.Request
 			if len(filteredNamespaces) == 0 {
 				problem.Wrap(500, r.RequestURI, "no namespaces found",
 					errors.New("no namespaces match the filter")).Send(w)
+
 				return
 			}
 
@@ -144,6 +145,7 @@ func (s *KubeviewAPI) handleFetchData(w http.ResponseWriter, r *http.Request) {
 		if matched, err := regexp.MatchString(s.config.NameSpaceFilter, ns); matched || err != nil {
 			problem.Wrap(403, r.RequestURI, "namespace filter",
 				errors.New("namespace does not match the filter")).Send(w)
+
 			return
 		}
 	}
@@ -182,6 +184,7 @@ func (s *KubeviewAPI) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 	if s.config.SingleNamespace != "" && ns != s.config.SingleNamespace {
 		problem.Wrap(403, r.RequestURI, "single namespace mode",
 			errors.New("only namespace permitted is:"+s.config.SingleNamespace)).Send(w)
+
 		return
 	}
 
@@ -190,6 +193,7 @@ func (s *KubeviewAPI) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 		if matched, err := regexp.MatchString(s.config.NameSpaceFilter, ns); matched || err != nil {
 			problem.Wrap(403, r.RequestURI, "namespace filter",
 				errors.New("namespace does not match the filter")).Send(w)
+
 			return
 		}
 	}
