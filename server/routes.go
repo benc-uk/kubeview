@@ -169,6 +169,12 @@ func (s *KubeviewAPI) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 	ns := chi.URLParam(r, "namespace")
 	podName := chi.URLParam(r, "podname")
 
+	if s.config.SingleNamespace != "" && ns != s.config.SingleNamespace {
+		problem.Wrap(403, r.RequestURI, "single namespace mode",
+			errors.New("only namespace permitted is:"+s.config.SingleNamespace)).Send(w)
+		return
+	}
+
 	count := r.URL.Query().Get("max")
 	if count == "" {
 		count = "100" // Default to 100 lines if not specified
