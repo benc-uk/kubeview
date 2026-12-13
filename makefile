@@ -86,7 +86,7 @@ image: check-vars ## 📦 Build container image from Dockerfile, with optional p
 
 helm-docs: ## 📜 Update docs & readme for Helm chart
 	@figlet $@ || true
-	docker run --rm --volume "$(REPO_ROOT)/deploy/helm/kubeview:/helm-docs" -u $(shell id -u) jnorwood/helm-docs:latest --sort-values-order file
+	docker run --rm --volume "$(REPO_ROOT)/deploy/helm/kubeview:/helm-docs" -u $(shell id -u) docker.io/jnorwood/helm-docs:latest --sort-values-order file
 
 helm-package: helm-docs ## 🔠 Package Helm chart and update index
 	@figlet $@ || true

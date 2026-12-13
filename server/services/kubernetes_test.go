@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/benc-uk/go-rest-api/pkg/sse"
@@ -257,6 +258,163 @@ func TestKubernetes_FetchNamespace(t *testing.T) {
 					t.Errorf("Expected secret data field %s to be redacted, got %v", key, value)
 				}
 			}
+		}
+	}
+}
+
+func createTestRedactionResource(kind string) *unstructured.Unstructured {
+	u := createTestPod("test-resource", "default")
+	u.SetKind(kind)
+	u.SetAnnotations(map[string]string{
+		"kubectl.kubernetes.io/last-applied-configuration": `{"data":{"first":"private-value"}}`,
+		"example.com/retained":                             "visible",
+	})
+	u.SetManagedFields([]metaV1.ManagedFieldsEntry{{Manager: "test-manager"}})
+
+	if kind == "Secret" || kind == "ConfigMap" {
+		delete(u.Object, "spec")
+
+		for _, field := range []string{"data", "stringData", "binaryData"} {
+			u.Object[field] = map[string]interface{}{
+				"first":  "private-value",
+				"second": "cHJpdmF0ZS12YWx1ZQ==",
+			}
+		}
+	}
+
+	return u
+}
+
+func assertRedactedResource(t *testing.T, got, original *unstructured.Unstructured) {
+	t.Helper()
+
+	expected := original.DeepCopy()
+	expected.SetManagedFields(nil)
+	expected.SetAnnotations(map[string]string{"example.com/retained": "visible"})
+
+	if original.GetKind() == "Secret" || original.GetKind() == "ConfigMap" {
+		for _, field := range []string{"data", "stringData", "binaryData"} {
+			expected.Object[field] = map[string]interface{}{
+				"first":  "*REDACTED*",
+				"second": "*REDACTED*",
+			}
+		}
+	}
+
+	if !reflect.DeepEqual(got.Object, expected.Object) {
+		t.Errorf("Unexpected redacted resource:\ngot: %#v\nwant: %#v", got.Object, expected.Object)
+	}
+}
+
+func TestKubernetes_FetchNamespaceRedaction(t *testing.T) {
+	for _, tc := range []struct {
+		kind     string
+		resource string
+	}{
+		{kind: "Secret", resource: "secrets"},
+		{kind: "ConfigMap", resource: "configmaps"},
+		{kind: "Pod", resource: "pods"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			k := mockKubernetes()
+			original := createTestRedactionResource(tc.kind)
+			gvr := schema.GroupVersionResource{Version: "v1", Resource: tc.resource}
+			client := k.dynamicClient.Resource(gvr).Namespace("default")
+
+			_, err := client.Create(context.TODO(), original, metaV1.CreateOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := k.FetchNamespace("default")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			items := data[tc.resource]
+			if len(items) != 1 {
+				t.Fatalf("Expected one %s, got %d", tc.kind, len(items))
+			}
+
+			assertRedactedResource(t, &items[0], original)
+
+			stored, err := client.Get(context.TODO(), original.GetName(), metaV1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !reflect.DeepEqual(stored.Object, original.Object) {
+				t.Error("FetchNamespace modified the source resource")
+			}
+		})
+	}
+}
+
+type mockEventBroadcaster struct {
+	namespace string
+	events    []KubeEvent
+}
+
+func (b *mockEventBroadcaster) SendToGroup(namespace string, event KubeEvent) {
+	b.namespace = namespace
+	b.events = append(b.events, event)
+}
+
+func TestKubernetes_HandlerRedaction(t *testing.T) {
+	for _, kind := range []string{"Secret", "ConfigMap", "Pod"} {
+		for _, eventType := range []EventTypeEnum{AddEvent, UpdateEvent, DeleteEvent} {
+			t.Run(fmt.Sprintf("%s/%s", kind, eventType), func(t *testing.T) {
+				broker := &mockEventBroadcaster{}
+				handlers := getHandlerFuncs(broker)
+				u := createTestRedactionResource(kind)
+				original := u.DeepCopy()
+
+				switch eventType {
+				case AddEvent:
+					handlers.AddFunc(u)
+				case UpdateEvent:
+					handlers.UpdateFunc(createTestRedactionResource(kind), u)
+				case DeleteEvent:
+					handlers.DeleteFunc(u)
+				}
+
+				if len(broker.events) != 1 {
+					t.Fatalf("Expected one event, got %d", len(broker.events))
+				}
+
+				event := broker.events[0]
+				if broker.namespace != "default" || event.EventType != eventType {
+					t.Errorf("Unexpected event routing: namespace %q, type %q", broker.namespace, event.EventType)
+				}
+
+				assertRedactedResource(t, event.Object, original)
+
+				if event.Object == u || !reflect.DeepEqual(u.Object, original.Object) {
+					t.Error("Handler did not preserve the informer cache object")
+				}
+			})
+		}
+	}
+}
+
+func TestKubernetes_RedactSensitiveFieldsOptionalData(t *testing.T) {
+	for _, kind := range []string{"Secret", "ConfigMap"} {
+		for _, withEmptyData := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/emptyData=%t", kind, withEmptyData), func(t *testing.T) {
+				u := &unstructured.Unstructured{
+					Object: map[string]interface{}{"apiVersion": "v1", "kind": kind},
+				}
+				if withEmptyData {
+					u.Object["data"] = map[string]interface{}{}
+					u.Object["stringData"] = map[string]interface{}{}
+					u.Object["binaryData"] = map[string]interface{}{}
+				}
+
+				redacted := redactSensitiveFields(u)
+				if !reflect.DeepEqual(redacted.Object, u.Object) {
+					t.Errorf("Redaction changed absent or empty fields: %#v", redacted.Object)
+				}
+			})
 		}
 	}
 }

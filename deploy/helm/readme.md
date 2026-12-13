@@ -31,3 +31,22 @@ helm upgrade my kv2/kubeview \
  --namespace kubeview \
  --install --create-namespace
 ```
+
+## Session affinity
+
+The chart enables `sessionAffinity: ClientIP` on the Kubeview Service for all Service types. This keeps requests from the same source IP on the same pod while the affinity is valid, helping SSE connections and API requests reach the same replica.
+
+This only applies to traffic routed through the Service. Ingress and Gateway controllers that route directly to pod IPs need their own session persistence configuration. Proxies or clients sharing a source IP can also cause multiple users to be pinned to the same pod.
+
+For ingress-nginx, add these annotations to your Helm values to enable cookie-based sticky sessions:
+
+```yaml
+ingress:
+  annotations:
+    nginx.ingress.kubernetes.io/affinity: 'cookie'
+    nginx.ingress.kubernetes.io/affinity-mode: 'persistent'
+    nginx.ingress.kubernetes.io/session-cookie-name: 'kubeview'
+    nginx.ingress.kubernetes.io/session-cookie-path: '/'
+```
+
+These annotations are specific to ingress-nginx and help keep SSE connections and API requests on the same pod. Other Ingress and Gateway controllers require their own configuration.

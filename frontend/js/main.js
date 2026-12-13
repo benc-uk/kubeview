@@ -258,7 +258,7 @@ Alpine.data('mainApp', () => ({
       console.error(message)
     } else {
       res.json().then((data) => {
-        this.errorMessage += `<pre>${JSON.stringify(data, null, 2) || 'No additional error information provided'}<pre>`
+        this.errorMessage += `\n${JSON.stringify(data, null, 2) || 'No additional error information provided'}`
         console.error('API error', data)
       })
     }
@@ -282,7 +282,7 @@ Alpine.data('mainApp', () => ({
     this.isLoading = true
     this.searchQuery = ''
 
-    window.history.replaceState({}, '', `?ns=${this.namespace}`)
+    window.history.replaceState({}, '', `?ns=${encodeURIComponent(this.namespace)}`)
     await graph.clear()
 
     window.dispatchEvent(new CustomEvent('closePanel'))
@@ -290,7 +290,7 @@ Alpine.data('mainApp', () => ({
     let data
     let res
     try {
-      res = await fetch(`api/fetch/${this.namespace}?clientID=${getClientId()}`)
+      res = await fetch(`api/fetch/${encodeURIComponent(this.namespace)}?clientID=${getClientId()}`)
       if (!res.ok) throw new Error(`HTTP error ${res.status}: ${res.statusText}`)
       data = await res.json()
 

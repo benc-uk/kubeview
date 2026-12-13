@@ -102,6 +102,8 @@ The KubeView backend connects to the Kubernetes API via two methods, depending o
 
 The application itself does not enforce any authentication or authorization, it relies on the Kubernetes API server to handle access control. This means that the permissions granted to the service account or user in the Kubernetes cluster will determine what resources KubeView can access and display.
 
+Namespace fetch responses and real-time SSE events replace values in Secret and ConfigMap `data`, `stringData`, and `binaryData` fields with `*REDACTED*`, while preserving the keys. All outgoing resources omit `managedFields` and the `kubectl.kubernetes.io/last-applied-configuration` annotation, which can contain an unredacted copy of a resource. Redaction operates on copies and does not modify Kubernetes resources or informer caches.
+
 ### Configuration
 
 The following environment variables are supported:

@@ -9,6 +9,7 @@ metadata:
     {{- toYaml .Values.serviceAnnotations | nindent 4 }}
   {{- end }}
 spec:
+  sessionAffinity: ClientIP
   {{- if .Values.loadBalancer.enabled }}
   type: LoadBalancer
   {{- else if .Values.nodePort.enabled }}

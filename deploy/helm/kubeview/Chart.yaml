@@ -1,8 +1,8 @@
 apiVersion: v2
 name: kubeview
 type: application
-version: 2.2.1
-appVersion: '2.2.1'
+version: 2.2.2
+appVersion: '2.2.2'
 
 description: Kubernetes cluster visualiser and visual explorer
 maintainers:

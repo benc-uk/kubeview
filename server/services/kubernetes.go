@@ -45,6 +45,10 @@ type KubeEvent struct {
 	Object *unstructured.Unstructured
 }
 
+type kubeEventBroadcaster interface {
+	SendToGroup(string, KubeEvent)
+}
+
 // EventTypeEnum is an enum for the type of event
 type EventTypeEnum string
 
@@ -306,21 +310,32 @@ func (k *Kubernetes) FetchNamespace(ns string) (map[string][]unstructured.Unstru
 	// Clean up the managed fields and redact sensitive data
 	for _, items := range data {
 		for i := range items {
-			// Managed fields are simply clutter
-			items[i].SetManagedFields(nil)
-
-			// Loop through the data field of Secrets & ConfigMaps and redact it
-			if items[i].GetKind() == "Secret" || items[i].GetKind() == "ConfigMap" {
-				if data, ok := items[i].Object["data"].(map[string]interface{}); ok {
-					for k := range data {
-						data[k] = "*REDACTED*"
-					}
-				}
-			}
+			items[i] = *redactSensitiveFields(&items[i])
 		}
 	}
 
 	return data, nil
+}
+
+func redactSensitiveFields(u *unstructured.Unstructured) *unstructured.Unstructured {
+	redacted := u.DeepCopy()
+	redacted.SetManagedFields(nil)
+	unstructured.RemoveNestedField(redacted.Object,
+		"metadata", "annotations", "kubectl.kubernetes.io/last-applied-configuration")
+
+	if redacted.GetKind() != "Secret" && redacted.GetKind() != "ConfigMap" {
+		return redacted
+	}
+
+	for _, field := range []string{"data", "stringData", "binaryData"} {
+		if values, ok := redacted.Object[field].(map[string]interface{}); ok {
+			for key := range values {
+				values[key] = "*REDACTED*"
+			}
+		}
+	}
+
+	return redacted
 }
 
 // Generic function to list resources from a specific namespace
@@ -371,47 +386,47 @@ func inCluster() bool {
 }
 
 // getHandlerFuncs returns the event handlers for the Kubernetes informers, which send events through the SSE broker
-func getHandlerFuncs(b *sse.Broker[KubeEvent]) cache.ResourceEventHandlerFuncs {
+func getHandlerFuncs(b kubeEventBroadcaster) cache.ResourceEventHandlerFuncs {
 	return cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
 			u := obj.(*unstructured.Unstructured)
+
 			namespace := u.GetNamespace()
 			if namespace == "" {
 				return
 			}
 
-			u.SetManagedFields(nil)
 			b.SendToGroup(namespace, KubeEvent{
 				EventType: AddEvent,
-				Object:    u,
+				Object:    redactSensitiveFields(u),
 			})
 		},
 
 		UpdateFunc: func(oldObj, newObj interface{}) {
 			u := newObj.(*unstructured.Unstructured)
+
 			namespace := u.GetNamespace()
 			if namespace == "" {
 				return
 			}
 
-			u.SetManagedFields(nil)
 			b.SendToGroup(namespace, KubeEvent{
 				EventType: UpdateEvent,
-				Object:    u,
+				Object:    redactSensitiveFields(u),
 			})
 		},
 
 		DeleteFunc: func(obj interface{}) {
 			u := obj.(*unstructured.Unstructured)
+
 			namespace := u.GetNamespace()
 			if namespace == "" {
 				return
 			}
 
-			u.SetManagedFields(nil)
 			b.SendToGroup(namespace, KubeEvent{
 				EventType: DeleteEvent,
-				Object:    u,
+				Object:    redactSensitiveFields(u),
 			})
 		},
 	}

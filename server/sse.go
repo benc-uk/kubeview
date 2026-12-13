@@ -52,7 +52,7 @@ func newKubeEventBroker(conf Config) KubeEventBroker {
 	}
 
 	broker.ClientConnectedHandler = func(clientID string) {
-		log.Printf("⚡ Client connected: %s", clientID)
+		log.Printf("✨ Client connected: %s", clientID)
 
 		// Debug all groups and clients
 		if conf.Debug {
